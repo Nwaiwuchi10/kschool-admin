@@ -225,7 +225,7 @@ function EditLessonContent() {
     setImages((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
-  // Upload MP3 or Audio file for Teacher Explanation (Max 100MB)
+  // Upload Audio file for Teacher Explanation (OGG, MP3, WAV, etc. - Max 100MB)
   const handleAudioFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -246,10 +246,10 @@ function EditLessonContent() {
       setVoiceNoteUrl(uploadRes.url);
       showSuccess(
         'Teacher Explanation Uploaded',
-        `MP3/Audio explanation "${file.name}" uploaded successfully to Cloudinary.`
+        `Audio explanation "${file.name}" uploaded successfully to Cloudinary.`
       );
     } catch (err: any) {
-      showError('Audio Upload Failed', err?.message || 'Failed to upload MP3 file to Cloudinary.');
+      showError('Audio Upload Failed', err?.message || 'Failed to upload audio file to Cloudinary.');
     } finally {
       setIsUploadingVoiceNote(false);
       e.target.value = '';
@@ -1033,13 +1033,13 @@ function EditLessonContent() {
                   </button>
                 )}
 
-                {/* Upload MP3 File Button */}
+                {/* Upload Audio File Button */}
                 <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-gray-300 hover:bg-gray-100 text-gray-800 text-xs font-bold transition-colors cursor-pointer shadow-xs">
                   <Upload className="w-4 h-4 text-[#0D6D62]" />
-                  <span>Upload MP3 File</span>
+                  <span>Upload Audio (OGG, MP3, WAV)</span>
                   <input
                     type="file"
-                    accept="audio/mp3,audio/mpeg,audio/wav,audio/m4a,audio/webm"
+                    accept="audio/*,.ogg,.mp3,.wav,.m4a,.webm,audio/ogg,audio/mp3,audio/mpeg,audio/wav,audio/x-wav,audio/m4a,audio/webm"
                     onChange={handleAudioFileUpload}
                     disabled={isUploadingVoiceNote}
                     className="hidden"
