@@ -43,8 +43,11 @@ export interface AdminAffiliateWithdrawal {
   bankName: string;
   accountName: string;
   accountNumber: string;
-  status: 'Pending' | 'Processing' | 'Paid' | 'Rejected';
+  status: 'Pending' | 'Approved' | 'Processing' | 'Paid' | 'Rejected';
+  payoutMethod?: string;
+  paymentReference?: string;
   adminNote?: string;
+  approvedAt?: string;
   processedAt?: string;
   createdAt: string;
 }
@@ -101,6 +104,7 @@ export interface AdminAffiliateOverview {
     totalCommissionsEarned: number;
     totalPaidOut: number;
     pendingWithdrawalsCount: number;
+    pendingWithdrawalsAmount?: number;
   };
   affiliates: AdminAffiliateRow[];
   withdrawals: AdminAffiliateWithdrawal[];
@@ -124,7 +128,11 @@ export const affiliateAdminService = {
 
   async updateWithdrawal(
     withdrawalId: string,
-    body: { status: 'Pending' | 'Processing' | 'Paid' | 'Rejected'; adminNote?: string }
+    body: {
+      status: 'Pending' | 'Approved' | 'Processing' | 'Paid' | 'Rejected';
+      adminNote?: string;
+      paymentReference?: string;
+    }
   ): Promise<{ message: string; withdrawal: AdminAffiliateWithdrawal }> {
     const res = await apiClient.patch(`/affiliates/admin/withdrawals/${withdrawalId}`, body);
     return res.data;

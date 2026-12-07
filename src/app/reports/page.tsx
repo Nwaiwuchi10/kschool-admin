@@ -4,6 +4,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import AdminLayout from '@/components/layout/AdminLayout';
 import { dashboardService } from '@/services/dashboard.service';
+import { affiliateAdminService, AdminAffiliateOverview } from '@/services/affiliate.service';
 import {
   TrendingUp,
   Users,
@@ -11,24 +12,30 @@ import {
   CheckCircle2,
   Download,
   Loader2,
+  Share2,
 } from 'lucide-react';
 
 function ReportsContent() {
   const searchParams = useSearchParams();
   const initialTab = (searchParams.get('tab') as any) || 'students';
-  const [activeTab, setActiveTab] = useState<'students' | 'classes' | 'subjects' | 'quizzes'>(
+  const [activeTab, setActiveTab] = useState<'students' | 'classes' | 'subjects' | 'quizzes' | 'affiliates'>(
     initialTab
   );
 
   const [reportsData, setReportsData] = useState<any>(null);
+  const [affiliateData, setAffiliateData] = useState<AdminAffiliateOverview | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     async function loadReports() {
       try {
         setIsLoading(true);
-        const data = await dashboardService.getReports();
+        const [data, affData] = await Promise.all([
+          dashboardService.getReports(),
+          affiliateAdminService.getOverview().catch(() => null),
+        ]);
         setReportsData(data);
+        setAffiliateData(affData);
       } catch (err) {
         console.error('Failed to load reports from backend:', err);
       } finally {
@@ -37,6 +44,31 @@ function ReportsContent() {
     }
     loadReports();
   }, []);
+
+  const handleExportCsv = () => {
+    if (activeTab === 'affiliates' && affiliateData?.affiliates) {
+      const headers = ['Affiliate ID', 'Name', 'Type', 'Referral Code', 'Rate (%)', 'Referrals', 'Paid Referrals', 'Total Earned (NGN)', 'Status'];
+      const rows = affiliateData.affiliates.map((a) => [
+        a.affiliateId,
+        `"${(a.affiliateType === 'school' && a.schoolName ? a.schoolName : a.fullName).replace(/"/g, '""')}"`,
+        a.affiliateType,
+        a.referralCode,
+        a.commissionRate,
+        a.referralsCount,
+        a.paidReferralsCount,
+        a.totalEarned,
+        a.approvalStatus,
+      ]);
+      const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'kschoolmate-affiliate-performance.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+  };
 
   return (
     <AdminLayout
@@ -55,7 +87,10 @@ function ReportsContent() {
             </p>
           </div>
 
-          <button className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs sm:text-sm font-semibold transition-colors">
+          <button
+            onClick={handleExportCsv}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+          >
             <Download className="w-4 h-4" />
             <span>Export Analytics CSV</span>
           </button>
@@ -68,6 +103,7 @@ function ReportsContent() {
             { id: 'classes', label: 'Class Performance', icon: Users },
             { id: 'subjects', label: 'Subject Progress', icon: BookOpen },
             { id: 'quizzes', label: 'Quiz Results', icon: CheckCircle2 },
+            { id: 'affiliates', label: 'Affiliate Performance', icon: Share2 },
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -234,6 +270,87 @@ function ReportsContent() {
                     ))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {activeTab === 'affiliates' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-white border border-gray-200/80 rounded-2xl p-5 shadow-2xs">
+                    <div className="text-xs font-semibold text-gray-400 uppercase">Total Affiliates</div>
+                    <div className="text-3xl font-extrabold text-gray-900 mt-1">
+                      {affiliateData?.summary.totalAffiliates ?? 0}
+                    </div>
+                    <div className="text-xs text-gray-500 mt-1">
+                      {affiliateData?.summary.individualAffiliates ?? 0} Individual • {affiliateData?.summary.schoolAffiliates ?? 0} School
+                    </div>
+                  </div>
+                  <div className="bg-white border border-gray-200/80 rounded-2xl p-5 shadow-2xs">
+                    <div className="text-xs font-semibold text-gray-400 uppercase">Total Referrals</div>
+                    <div className="text-3xl font-extrabold text-[#0D6D62] mt-1">
+                      {affiliateData?.summary.totalReferrals ?? 0}
+                    </div>
+                    <div className="text-xs text-gray-500 mt-1">
+                      Attributed signups via referral codes
+                    </div>
+                  </div>
+                  <div className="bg-white border border-gray-200/80 rounded-2xl p-5 shadow-2xs">
+                    <div className="text-xs font-semibold text-gray-400 uppercase">Commissions Earned</div>
+                    <div className="text-3xl font-extrabold text-gray-900 mt-1">
+                      ₦{(affiliateData?.summary.totalCommissionsEarned ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-xs text-gray-500 mt-1">
+                      Paid manually: ₦{(affiliateData?.summary.totalPaidOut ?? 0).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-amber-200 rounded-2xl p-5 shadow-2xs">
+                    <div className="text-xs font-semibold text-amber-700 uppercase">Pending Manual Payouts</div>
+                    <div className="text-3xl font-extrabold text-amber-600 mt-1">
+                      ₦{(affiliateData?.summary.pendingWithdrawalsAmount ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-xs text-amber-700 mt-1">
+                      {affiliateData?.summary.pendingWithdrawalsCount ?? 0} requests awaiting transfer
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-gray-200/90 rounded-2xl p-5 shadow-xs">
+                  <h3 className="text-base font-bold text-gray-900 mb-4">Top Performing Affiliates</h3>
+                  {!affiliateData?.affiliates?.length ? (
+                    <div className="py-8 text-center text-xs text-gray-400">
+                      No affiliate performance data recorded yet.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-gray-100">
+                      {[...affiliateData.affiliates]
+                        .sort((a, b) => (b.totalEarned || 0) - (a.totalEarned || 0))
+                        .slice(0, 10)
+                        .map((aff, idx) => (
+                          <div key={aff._id} className="py-3 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 rounded-full bg-emerald-50 text-[#0D6D62] font-extrabold text-xs flex items-center justify-center">
+                                #{idx + 1}
+                              </div>
+                              <div>
+                                <div className="text-sm font-bold text-gray-900">
+                                  {aff.affiliateType === 'school' && aff.schoolName ? aff.schoolName : aff.fullName}
+                                </div>
+                                <div className="text-xs text-gray-400">
+                                  Code: <span className="font-mono text-[#0D6D62]">{aff.referralCode}</span> • {aff.referralsCount} referrals ({aff.paidReferralsCount} paid)
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <span className="text-sm font-extrabold text-[#0D6D62]">
+                                ₦{(aff.totalEarned || 0).toLocaleString()}
+                              </span>
+                              <div className="text-[11px] text-gray-400">{aff.commissionRate}% rate</div>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </>

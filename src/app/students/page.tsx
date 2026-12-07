@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AdminLayout from '@/components/layout/AdminLayout';
 import { studentService } from '@/services/student.service';
+import { affiliateAdminService, AdminAffiliateReferral } from '@/services/affiliate.service';
 import { classService } from '@/services/class.service';
 import { SchoolClass } from '@/types/curriculum.types';
 import { StudentOverviewItem, StudentStatus } from '@/types/student.types';
@@ -20,6 +21,7 @@ import {
   ArrowRight,
   Filter,
   UserCheck,
+  Share2,
 } from 'lucide-react';
 
 function StudentsOverviewContent() {
@@ -32,7 +34,8 @@ function StudentsOverviewContent() {
   const [isClassDropdownOpen, setIsClassDropdownOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'all' | 'attention' | 'completed' | 'on_track'>('all');
+  const [activeFilter, setActiveFilter] = useState<'all' | 'attention' | 'completed' | 'on_track' | 'referred'>('all');
+  const [referralsByNameOrEmail, setReferralsByNameOrEmail] = useState<Record<string, AdminAffiliateReferral>>({});
 
   const [isLoading, setIsLoading] = useState(true);
   const [overviewData, setOverviewData] = useState<{
@@ -70,7 +73,18 @@ function StudentsOverviewContent() {
       try {
         setIsLoading(true);
         const classArg = selectedClass === 'all' ? undefined : selectedClass;
-        const res = await studentService.getClassOverview(classArg);
+        const [res, affRes] = await Promise.all([
+          studentService.getClassOverview(classArg),
+          affiliateAdminService.getOverview().catch(() => null),
+        ]);
+        if (affRes?.referrals) {
+          const map: Record<string, AdminAffiliateReferral> = {};
+          for (const r of affRes.referrals) {
+            if (r.referredEmail) map[r.referredEmail.toLowerCase()] = r;
+            if (r.referredName) map[r.referredName.toLowerCase()] = r;
+          }
+          setReferralsByNameOrEmail(map);
+        }
         setOverviewData({
           totalStudents: res?.totalStudents ?? 0,
           activeNow: res?.activeNow ?? 0,
@@ -107,10 +121,12 @@ function StudentsOverviewContent() {
       list = list.filter((s) => s.status === 'completed');
     } else if (activeFilter === 'on_track') {
       list = list.filter((s) => s.status === 'on_track');
+    } else if (activeFilter === 'referred') {
+      list = list.filter((s) => Boolean(referralsByNameOrEmail[s.name.toLowerCase()]));
     }
 
     return list;
-  }, [overviewData.students, searchQuery, activeFilter]);
+  }, [overviewData.students, searchQuery, activeFilter, referralsByNameOrEmail]);
 
   const getStatusBadge = (status: StudentStatus) => {
     switch (status) {
@@ -339,6 +355,17 @@ function StudentsOverviewContent() {
             >
               Completed
             </button>
+            <button
+              onClick={() => setActiveFilter('referred')}
+              className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                activeFilter === 'referred'
+                  ? 'bg-[#0D6D62] text-white shadow-xs'
+                  : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              <Share2 className="w-3 h-3" />
+              Affiliate Referred
+            </button>
           </div>
         </div>
 
@@ -403,6 +430,14 @@ function StudentsOverviewContent() {
                       <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
                         {student.grade || selectedClass} • Score: {student.score}%
                       </div>
+                      {referralsByNameOrEmail[student.name.toLowerCase()] && (
+                        <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-[10px] font-bold text-[#0D5C52]">
+                          <Share2 className="w-2.5 h-2.5" />
+                          <span>
+                            Referred · {referralsByNameOrEmail[student.name.toLowerCase()].affiliateCodeUsed}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 

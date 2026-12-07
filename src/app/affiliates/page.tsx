@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { useResponseModal } from '@/context/ModalContext';
+import { ManualWithdrawalModal } from '@/components/affiliates/ManualWithdrawalModal';
 import {
   affiliateAdminService,
   AdminAffiliateOverview,
@@ -25,6 +27,9 @@ import {
   Share2,
   Loader2,
   X,
+  Landmark,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 type TabKey = 'affiliates' | 'withdrawals' | 'referrals' | 'commissions';
@@ -42,7 +47,7 @@ function formatDate(d?: string) {
 
 function StatusPill({ status }: { status: string }) {
   const map: Record<string, string> = {
-    Approved: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    Approved: 'bg-sky-50 text-sky-700 border-sky-200',
     Paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     'Active Subscriber': 'bg-emerald-50 text-emerald-700 border-emerald-200',
     Pending: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -66,24 +71,35 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-export default function AffiliatesAdminPage() {
+function AffiliatesAdminContent() {
+  const searchParams = useSearchParams();
   const { showModal } = useResponseModal();
+  const initialTabParam = searchParams.get('tab') as TabKey | null;
+  const validTabs: TabKey[] = ['affiliates', 'withdrawals', 'referrals', 'commissions'];
+
   const [data, setData] = useState<AdminAffiliateOverview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabKey>('affiliates');
+  const [activeTab, setActiveTab] = useState<TabKey>(
+    initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : 'affiliates'
+  );
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'individual' | 'school'>('all');
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [copiedAcctId, setCopiedAcctId] = useState<string | null>(null);
 
   // Edit affiliate modal state
   const [editingAffiliate, setEditingAffiliate] = useState<AdminAffiliateRow | null>(null);
   const [editStatus, setEditStatus] = useState<'Approved' | 'Pending' | 'Suspended' | 'Deactivated'>('Approved');
   const [editRate, setEditRate] = useState<string>('10');
 
-  // Review withdrawal modal state
+  // Review withdrawal modal state (Manual Bank Transfer)
   const [reviewWithdrawal, setReviewWithdrawal] = useState<AdminAffiliateWithdrawal | null>(null);
-  const [withdrawalStatus, setWithdrawalStatus] = useState<'Pending' | 'Processing' | 'Paid' | 'Rejected'>('Paid');
-  const [withdrawalNote, setWithdrawalNote] = useState('');
+
+  useEffect(() => {
+    if (initialTabParam && validTabs.includes(initialTabParam)) {
+      setActiveTab(initialTabParam);
+    }
+  }, [initialTabParam]);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -137,32 +153,21 @@ export default function AffiliatesAdminPage() {
     }
   };
 
-  const openReviewWithdrawal = (w: AdminAffiliateWithdrawal) => {
-    setReviewWithdrawal(w);
-    setWithdrawalStatus(w.status === 'Pending' ? 'Paid' : w.status);
-    setWithdrawalNote(w.adminNote || '');
-  };
-
-  const handleSaveWithdrawal = async () => {
-    if (!reviewWithdrawal) return;
-    setActionLoadingId(reviewWithdrawal._id);
+  const handleQuickApproveWithdrawal = async (w: AdminAffiliateWithdrawal) => {
+    setActionLoadingId(w._id);
     try {
-      await affiliateAdminService.updateWithdrawal(reviewWithdrawal._id, {
-        status: withdrawalStatus,
-        adminNote: withdrawalNote.trim() || undefined,
-      });
-      setReviewWithdrawal(null);
+      await affiliateAdminService.updateWithdrawal(w._id, { status: 'Approved' });
       await loadOverview();
       showModal({
         type: 'success',
-        title: 'Withdrawal Updated',
-        message: `Withdrawal ${reviewWithdrawal.reference} is now marked as ${withdrawalStatus}.`,
+        title: 'Withdrawal Approved for Manual Payout',
+        message: `Request ${w.reference} is approved. Please transfer ${formatNaira(w.amount)} manually to ${w.bankName} (${w.accountNumber}), then open Review & Pay to mark it Paid.`,
       });
     } catch (err: any) {
       showModal({
         type: 'error',
-        title: 'Action Failed',
-        message: err.message || 'Could not update withdrawal status.',
+        title: 'Approval Failed',
+        message: err.message || 'Could not approve withdrawal request.',
       });
     } finally {
       setActionLoadingId(null);
@@ -209,6 +214,7 @@ export default function AffiliatesAdminPage() {
       (w.affiliate?.fullName || '').toLowerCase().includes(q) ||
       (w.affiliate?.referralCode || '').toLowerCase().includes(q) ||
       w.bankName.toLowerCase().includes(q) ||
+      w.accountNumber.toLowerCase().includes(q) ||
       w.status.toLowerCase().includes(q)
     );
   });
@@ -249,13 +255,13 @@ export default function AffiliatesAdminPage() {
               Affiliate Programme Management
             </h1>
             <p className="text-sm text-gray-500 mt-1">
-              Manage individual &amp; school affiliates, commission rates, student referrals, and payout requests.
+              Manage individual &amp; school affiliates, commission rates, student referrals, and manual bank transfer payouts.
             </p>
           </div>
           <button
             onClick={loadOverview}
             disabled={loading}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D5C52] hover:bg-[#09473f] text-white text-sm font-semibold transition-colors disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D5C52] hover:bg-[#09473f] text-white text-sm font-semibold transition-colors disabled:opacity-60 cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh Data
@@ -309,23 +315,29 @@ export default function AffiliatesAdminPage() {
               {formatNaira(data?.summary.totalCommissionsEarned)}
             </p>
             <p className="text-xs text-gray-500 mt-1">
-              Paid out: {formatNaira(data?.summary.totalPaidOut)}
+              Paid out manually: {formatNaira(data?.summary.totalPaidOut)}
             </p>
           </div>
 
-          <div className="bg-[#0D5C52] rounded-2xl p-5 text-white shadow-xs">
+          <div
+            onClick={() => setActiveTab('withdrawals')}
+            className="bg-[#0D5C52] rounded-2xl p-5 text-white shadow-xs cursor-pointer hover:bg-[#09473f] transition-colors"
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-[#9CD6CE]">
-                Pending Withdrawals
+                Pending Manual Payouts
               </span>
               <span className="w-9 h-9 rounded-xl bg-white/15 text-white flex items-center justify-center">
                 <Clock className="w-4 h-4" />
               </span>
             </div>
             <p className="text-2xl font-extrabold mt-3">
-              {data?.summary.pendingWithdrawalsCount ?? 0}
+              {data?.summary.pendingWithdrawalsCount ?? 0}{' '}
+              <span className="text-sm font-semibold text-[#9CD6CE]">
+                ({formatNaira(data?.summary.pendingWithdrawalsAmount ?? 0)})
+              </span>
             </p>
-            <p className="text-xs text-[#9CD6CE] mt-1">Requests awaiting admin payout</p>
+            <p className="text-xs text-[#9CD6CE] mt-1">Click to review &amp; pay manually</p>
           </div>
         </div>
 
@@ -339,7 +351,7 @@ export default function AffiliatesAdminPage() {
                   { key: 'affiliates', label: 'Affiliates', count: data?.affiliates.length ?? 0 },
                   {
                     key: 'withdrawals',
-                    label: 'Withdrawals',
+                    label: 'Manual Withdrawals',
                     count: data?.withdrawals.length ?? 0,
                     badge: data?.summary.pendingWithdrawalsCount ?? 0,
                   },
@@ -350,7 +362,7 @@ export default function AffiliatesAdminPage() {
                 <button
                   key={tab.key}
                   onClick={() => setActiveTab(tab.key)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors ${
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     activeTab === tab.key
                       ? 'bg-[#0D5C52] text-white'
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-200/80'
@@ -391,12 +403,23 @@ export default function AffiliatesAdminPage() {
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search name, code, ref..."
+                  placeholder="Search name, code, bank, ref..."
                   className="w-full h-10 pl-10 pr-4 rounded-xl border border-gray-200 bg-gray-50 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:bg-white focus:border-[#0D5C52]"
                 />
               </div>
             </div>
           </div>
+
+          {/* Manual Payout Banner on Withdrawals tab */}
+          {activeTab === 'withdrawals' && (
+            <div className="px-5 py-3.5 bg-amber-50/90 border-b border-amber-200/70 flex items-start gap-3 text-xs text-amber-900">
+              <Landmark className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Manual Bank Transfer Flow (No Auto-Withdrawal):</span>{' '}
+                Approve a pending request, transfer the funds manually from your bank account to the affiliate&apos;s bank details below, then click <strong>Review &amp; Pay</strong> to record the transfer reference and mark it <strong>Paid</strong>.
+              </div>
+            </div>
+          )}
 
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center text-gray-500">
@@ -471,7 +494,7 @@ export default function AffiliatesAdminPage() {
                         <td className="py-3.5 px-5 text-right">
                           <button
                             onClick={() => openEditAffiliate(aff)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 hover:border-[#0D5C52] hover:text-[#0D5C52] text-xs font-semibold text-gray-700 transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 hover:border-[#0D5C52] hover:text-[#0D5C52] text-xs font-semibold text-gray-700 transition-colors cursor-pointer"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             Manage
@@ -491,9 +514,9 @@ export default function AffiliatesAdminPage() {
                     <th className="py-3.5 px-5">Ref / Date</th>
                     <th className="py-3.5 px-5">Affiliate</th>
                     <th className="py-3.5 px-5">Amount</th>
-                    <th className="py-3.5 px-5">Bank Account</th>
-                    <th className="py-3.5 px-5">Status</th>
-                    <th className="py-3.5 px-5 text-right">Action</th>
+                    <th className="py-3.5 px-5">Affiliate Bank Account</th>
+                    <th className="py-3.5 px-5">Status &amp; Transfer Ref</th>
+                    <th className="py-3.5 px-5 text-right">Manual Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-sm">
@@ -518,31 +541,67 @@ export default function AffiliatesAdminPage() {
                             {w.affiliate?.email} • Code {w.affiliate?.referralCode}
                           </div>
                         </td>
-                        <td className="py-3.5 px-5 font-extrabold text-gray-900">
+                        <td className="py-3.5 px-5 font-extrabold text-gray-900 whitespace-nowrap">
                           {formatNaira(w.amount)}
                         </td>
                         <td className="py-3.5 px-5">
-                          <div className="font-medium text-gray-800">{w.bankName}</div>
-                          <div className="text-xs text-gray-500">
-                            {w.accountName} • {w.accountNumber}
+                          <div className="font-semibold text-gray-800">{w.bankName}</div>
+                          <div className="text-xs text-gray-500">{w.accountName}</div>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="font-mono text-xs font-bold text-[#0D5C52]">
+                              {w.accountNumber}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(w.accountNumber);
+                                setCopiedAcctId(w._id);
+                                setTimeout(() => setCopiedAcctId(null), 1500);
+                              }}
+                              className="p-0.5 text-gray-400 hover:text-[#0D5C52] cursor-pointer"
+                              title="Copy account number"
+                            >
+                              {copiedAcctId === w._id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
                           </div>
                         </td>
                         <td className="py-3.5 px-5">
                           <StatusPill status={w.status} />
+                          {w.paymentReference ? (
+                            <p className="text-[11px] font-mono text-emerald-700 mt-1">
+                              Transfer Ref: {w.paymentReference}
+                            </p>
+                          ) : null}
                           {w.adminNote ? (
-                            <p className="text-[11px] text-gray-500 mt-1 max-w-[200px] truncate">
+                            <p className="text-[11px] text-gray-500 mt-0.5 max-w-[200px] truncate">
                               {w.adminNote}
                             </p>
                           ) : null}
                         </td>
                         <td className="py-3.5 px-5 text-right">
-                          <button
-                            onClick={() => openReviewWithdrawal(w)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D5C52] hover:bg-[#09473f] text-white text-xs font-semibold transition-colors"
-                          >
-                            <Wallet className="w-3.5 h-3.5" />
-                            Review
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            {w.status === 'Pending' && (
+                              <button
+                                disabled={actionLoadingId === w._id}
+                                onClick={() => handleQuickApproveWithdrawal(w)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold transition-colors cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Approve
+                              </button>
+                            )}
+                            <button
+                              onClick={() => setReviewWithdrawal(w)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D5C52] hover:bg-[#09473f] text-white text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                              {w.status === 'Paid' ? 'Details' : 'Review & Pay'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -652,7 +711,7 @@ export default function AffiliatesAdminPage() {
                               <button
                                 disabled={actionLoadingId === c._id}
                                 onClick={() => handleCommissionStatus(c, 'Approved')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 Approve
@@ -662,7 +721,7 @@ export default function AffiliatesAdminPage() {
                               <button
                                 disabled={actionLoadingId === c._id}
                                 onClick={() => handleCommissionStatus(c, 'Reversed')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
                               >
                                 <XCircle className="w-3.5 h-3.5" />
                                 Reverse
@@ -693,7 +752,7 @@ export default function AffiliatesAdminPage() {
               </div>
               <button
                 onClick={() => setEditingAffiliate(null)}
-                className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100"
+                className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -738,14 +797,14 @@ export default function AffiliatesAdminPage() {
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 onClick={() => setEditingAffiliate(null)}
-                className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSaveAffiliate}
                 disabled={actionLoadingId === editingAffiliate._id}
-                className="px-5 py-2.5 rounded-xl bg-[#0D5C52] hover:bg-[#09473f] text-white text-sm font-semibold disabled:opacity-60"
+                className="px-5 py-2.5 rounded-xl bg-[#0D5C52] hover:bg-[#09473f] text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
               >
                 {actionLoadingId === editingAffiliate._id ? 'Saving...' : 'Save Changes'}
               </button>
@@ -754,95 +813,40 @@ export default function AffiliatesAdminPage() {
         </div>
       )}
 
-      {/* Review Withdrawal Modal */}
-      {reviewWithdrawal && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <h2 className="text-lg font-extrabold text-gray-900">Review Withdrawal Request</h2>
-                <p className="text-xs text-gray-500 mt-0.5">{reviewWithdrawal.reference}</p>
-              </div>
-              <button
-                onClick={() => setReviewWithdrawal(null)}
-                className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="rounded-xl bg-gray-50 border border-gray-200 p-4 space-y-1.5 text-sm">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Amount</span>
-                <span className="font-extrabold text-[#0D5C52]">
-                  {formatNaira(reviewWithdrawal.amount)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Bank</span>
-                <span className="font-semibold text-gray-800">{reviewWithdrawal.bankName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Account Name</span>
-                <span className="font-semibold text-gray-800">{reviewWithdrawal.accountName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Account Number</span>
-                <span className="font-mono font-semibold text-gray-800">
-                  {reviewWithdrawal.accountNumber}
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 mb-1.5">
-                  Payout Status
-                </label>
-                <select
-                  value={withdrawalStatus}
-                  onChange={(e) => setWithdrawalStatus(e.target.value as any)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#0D5C52]"
-                >
-                  <option value="Pending">Pending</option>
-                  <option value="Processing">Processing</option>
-                  <option value="Paid">Paid (Disbursed)</option>
-                  <option value="Rejected">Rejected</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 mb-1.5">
-                  Admin Note (Optional)
-                </label>
-                <textarea
-                  rows={3}
-                  value={withdrawalNote}
-                  onChange={(e) => setWithdrawalNote(e.target.value)}
-                  placeholder="Transfer reference or reason for rejection..."
-                  className="w-full p-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#0D5C52]"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                onClick={() => setReviewWithdrawal(null)}
-                className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveWithdrawal}
-                disabled={actionLoadingId === reviewWithdrawal._id}
-                className="px-5 py-2.5 rounded-xl bg-[#0D5C52] hover:bg-[#09473f] text-white text-sm font-semibold disabled:opacity-60"
-              >
-                {actionLoadingId === reviewWithdrawal._id ? 'Updating...' : 'Update Payout'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Manual Bank Transfer Withdrawal Review Modal */}
+      <ManualWithdrawalModal
+        withdrawal={reviewWithdrawal}
+        onClose={() => setReviewWithdrawal(null)}
+        onUpdated={async (msg) => {
+          await loadOverview();
+          showModal({
+            type: 'success',
+            title: 'Payout Updated',
+            message: msg,
+          });
+        }}
+        onError={(msg) =>
+          showModal({
+            type: 'error',
+            title: 'Action Failed',
+            message: msg,
+          })
+        }
+      />
     </AdminLayout>
+  );
+}
+
+export default function AffiliatesAdminPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[#F7F9FA]">
+          <Loader2 className="w-7 h-7 animate-spin text-[#0D5C52]" />
+        </div>
+      }
+    >
+      <AffiliatesAdminContent />
+    </Suspense>
   );
 }

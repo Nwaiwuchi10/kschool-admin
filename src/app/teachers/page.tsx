@@ -30,6 +30,7 @@ const AVAILABLE_PERMISSIONS = [
   { id: 'classes', label: 'Classes', description: 'View classes and class rosters' },
   { id: 'students', label: 'Students', description: 'View enrolled student profiles' },
   { id: 'announcements', label: 'Announcements', description: 'Publish announcements to students' },
+  { id: 'affiliates', label: 'Affiliates', description: 'Manage affiliate partners, referrals, and manual payout requests' },
 ];
 
 export default function TeachersPage() {

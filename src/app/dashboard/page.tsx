@@ -8,6 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useResponseModal } from '@/context/ModalContext';
 import AdminLayout from '@/components/layout/AdminLayout';
 import { dashboardService, AdminDashboardData, TeacherDashboardData } from '@/services/dashboard.service';
+import { affiliateAdminService, AdminAffiliateOverview } from '@/services/affiliate.service';
 import {
   Users,
   Tv,
@@ -29,6 +30,10 @@ import {
   Loader2,
   AlertCircle,
   RefreshCw,
+  Share2,
+  Wallet,
+  Coins,
+  Clock,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -42,6 +47,7 @@ export default function DashboardPage() {
   // Backend live state
   const [adminData, setAdminData] = useState<AdminDashboardData | null>(null);
   const [teacherData, setTeacherData] = useState<TeacherDashboardData | null>(null);
+  const [affiliateData, setAffiliateData] = useState<AdminAffiliateOverview | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -56,12 +62,14 @@ export default function DashboardPage() {
     setIsLoading(true);
     setFetchError(null);
     try {
-      const [adminRes, teacherRes] = await Promise.all([
+      const [adminRes, teacherRes, affRes] = await Promise.all([
         dashboardService.getAdminDashboard(),
         dashboardService.getTeacherDashboard(user ? `${user.firstName} ${user.lastName}`.trim() : undefined),
+        affiliateAdminService.getOverview().catch(() => null),
       ]);
       setAdminData(adminRes);
       setTeacherData(teacherRes);
+      setAffiliateData(affRes);
     } catch (err: any) {
       console.error('Failed to fetch dashboard data from ody-backend:', err);
       setFetchError(err?.message || 'Could not connect to ody-backend. Please verify the server is running.');
@@ -312,6 +320,108 @@ export default function DashboardPage() {
               </Link>
             </div>
 
+            {/* Affiliate Programme & Manual Payouts Live Snapshot */}
+            <div className="bg-white border border-gray-200/90 rounded-2xl p-5 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#E6F7F3] text-[#0D6D62] flex items-center justify-center">
+                    <Share2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-gray-900">Affiliate Programme &amp; Manual Payouts</h2>
+                    <p className="text-xs text-gray-500">
+                      Live referral partners, earned commissions, and manual withdrawal queue
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href="/affiliates?tab=withdrawals"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0D6D62] hover:bg-[#0A5A51] text-white text-xs font-bold transition-colors"
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>Review Withdrawals</span>
+                  </Link>
+                  <Link
+                    href="/affiliates"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-xs font-bold transition-colors"
+                  >
+                    <span>Open Portal</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <Link
+                  href="/affiliates"
+                  className="p-3.5 rounded-xl border border-gray-100 bg-[#FAFAFA] hover:border-[#0D6D62] transition-colors"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500">
+                    <span>Total Affiliates</span>
+                    <Users className="w-3.5 h-3.5 text-[#0D6D62]" />
+                  </div>
+                  <div className="text-xl font-extrabold text-gray-900 mt-1.5">
+                    {affiliateData?.summary.totalAffiliates ?? 0}
+                  </div>
+                  <div className="text-[11px] text-gray-400 mt-0.5">
+                    {affiliateData?.summary.individualAffiliates ?? 0} Ind • {affiliateData?.summary.schoolAffiliates ?? 0} School
+                  </div>
+                </Link>
+
+                <Link
+                  href="/affiliates?tab=referrals"
+                  className="p-3.5 rounded-xl border border-gray-100 bg-[#FAFAFA] hover:border-[#0D6D62] transition-colors"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500">
+                    <span>Referred Signups</span>
+                    <Share2 className="w-3.5 h-3.5 text-sky-600" />
+                  </div>
+                  <div className="text-xl font-extrabold text-gray-900 mt-1.5">
+                    {affiliateData?.summary.totalReferrals ?? 0}
+                  </div>
+                  <div className="text-[11px] text-gray-400 mt-0.5">Students &amp; schools</div>
+                </Link>
+
+                <Link
+                  href="/affiliates?tab=commissions"
+                  className="p-3.5 rounded-xl border border-gray-100 bg-[#FAFAFA] hover:border-[#0D6D62] transition-colors"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500">
+                    <span>Commissions Earned</span>
+                    <Coins className="w-3.5 h-3.5 text-emerald-600" />
+                  </div>
+                  <div className="text-xl font-extrabold text-gray-900 mt-1.5">
+                    ₦{(affiliateData?.summary.totalCommissionsEarned ?? 0).toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-gray-400 mt-0.5">
+                    Paid out: ₦{(affiliateData?.summary.totalPaidOut ?? 0).toLocaleString()}
+                  </div>
+                </Link>
+
+                <Link
+                  href="/affiliates?tab=withdrawals"
+                  className={`p-3.5 rounded-xl border transition-colors ${
+                    (affiliateData?.summary.pendingWithdrawalsCount ?? 0) > 0
+                      ? 'border-amber-200 bg-amber-50/70 hover:border-amber-400'
+                      : 'border-gray-100 bg-[#FAFAFA] hover:border-[#0D6D62]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-amber-800">
+                    <span>Pending Payouts</span>
+                    <Clock className="w-3.5 h-3.5 text-amber-600" />
+                  </div>
+                  <div className="text-xl font-extrabold text-gray-900 mt-1.5">
+                    {affiliateData?.summary.pendingWithdrawalsCount ?? 0}{' '}
+                    <span className="text-xs font-bold text-amber-700">
+                      (₦{(affiliateData?.summary.pendingWithdrawalsAmount ?? 0).toLocaleString()})
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-amber-700 mt-0.5">Manual bank transfer queue</div>
+                </Link>
+              </div>
+            </div>
+
             {/* Recent Activity Card - Live from ody-backend */}
             <div className="bg-white border border-gray-200/90 rounded-2xl p-5 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
@@ -417,6 +527,8 @@ export default function DashboardPage() {
                   { label: 'Subjects', href: '/subjects', icon: BookOpen },
                   { label: 'Lessons', href: '/lessons', icon: BookMarked },
                   { label: 'Exercises', href: '/exercises', icon: FileEdit },
+                  { label: 'Affiliates', href: '/affiliates', icon: Share2 },
+                  { label: 'Finances', href: '/finances', icon: Wallet },
                 ].map((item) => {
                   const Icon = item.icon;
                   return (
@@ -449,6 +561,7 @@ export default function DashboardPage() {
                   { label: 'Class Performance', href: '/reports?tab=classes', icon: Users },
                   { label: 'Subject Progress', href: '/reports?tab=subjects', icon: BookOpen },
                   { label: 'Quiz Results', href: '/reports?tab=quizzes', icon: CheckCircle2 },
+                  { label: 'Affiliate Performance', href: '/reports?tab=affiliates', icon: Share2 },
                 ].map((item) => {
                   const Icon = item.icon;
                   return (
