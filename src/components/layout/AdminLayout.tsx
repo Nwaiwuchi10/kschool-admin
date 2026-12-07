@@ -86,10 +86,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   ];
 
   const isTeacher = user?.role === 'teacher';
+  const isAffiliateManager = user?.role === 'affiliate_manager';
   const userPermissions = Array.isArray(user?.permissions) ? user.permissions : [];
 
-  // Filter navigation for teachers based on their granted permissions
-  const navItems = isTeacher
+  // Filter navigation for teachers and dedicated affiliate managers
+  const navItems = isAffiliateManager
+    ? allNavItems.filter((item) => item.permission === 'affiliates' || item.permission === 'settings')
+    : isTeacher
     ? allNavItems.filter((item) => {
         // Teacher always has access to dashboard & settings
         if (item.permission === 'dashboard' || item.permission === 'settings') return true;
@@ -115,10 +118,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     : user?.firstName || user?.email?.split('@')[0] || 'Faculty Member';
   const adminRole = user?.role === 'admin' 
     ? 'School Administrator' 
+    : user?.role === 'affiliate_manager'
+      ? 'Affiliate Manager'
     : user?.role === 'teacher' 
       ? 'Class Instructor / Teacher' 
       : 'Administrator';
-  const schoolName = user?.school || (isTeacher ? 'Teacher Portal' : 'School Workspace');
+  const schoolName = user?.school || (isAffiliateManager ? 'Affiliate Programme' : isTeacher ? 'Teacher Portal' : 'School Workspace');
 
   // Get admin initials
   const initials = (

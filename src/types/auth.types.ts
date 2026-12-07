@@ -4,7 +4,7 @@ export interface AdminUser {
   lastName: string;
   email: string;
   phoneNumber?: string;
-  role: 'admin' | 'superadmin' | 'teacher' | 'student';
+  role: 'admin' | 'superadmin' | 'teacher' | 'student' | 'affiliate_manager';
   class?: string;
   classes?: string[];
   subject?: string;

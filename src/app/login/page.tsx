@@ -46,11 +46,12 @@ export default function LoginPage() {
     setIsLoading(true);
     try {
       const user = await login({ email, password });
+      const targetRoute = user.role === 'affiliate_manager' ? '/affiliates' : '/dashboard';
       showSuccess(
         'Login Successful',
         `Welcome back, ${user.firstName || 'Admin'}! You have successfully signed in.`,
-        () => router.push('/dashboard'),
-        'Go to Dashboard'
+        () => router.push(targetRoute),
+        user.role === 'affiliate_manager' ? 'Go to Affiliate Console' : 'Go to Dashboard'
       );
     } catch (err: any) {
       showError('Authentication Failed', err?.message || 'Invalid email or password. Please try again.');

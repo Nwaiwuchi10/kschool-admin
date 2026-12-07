@@ -95,17 +95,49 @@ export interface AdminAffiliateCommission {
   createdAt: string;
 }
 
+export interface AffiliateMonthlyPerformancePoint {
+  month: string;
+  year: number;
+  registrations: number;
+  successfulReferrals: number;
+  commissions: number;
+}
+
+export interface AffiliateManagerUser {
+  _id: string;
+  firstName: string;
+  lastName: string;
+  fullName: string;
+  email: string;
+  phoneNumber?: string;
+  role: string;
+  permissions: string[];
+  createdAt?: string;
+}
+
 export interface AdminAffiliateOverview {
   summary: {
     totalAffiliates: number;
+    pendingApplications?: number;
+    approvedAffiliates?: number;
     individualAffiliates: number;
     schoolAffiliates: number;
     totalReferrals: number;
+    successfulPaidReferrals?: number;
     totalCommissionsEarned: number;
     totalPaidOut: number;
     pendingWithdrawalsCount: number;
     pendingWithdrawalsAmount?: number;
+    defaultCommissionRate?: number;
   };
+  commissionBreakdown?: {
+    total: number;
+    pending: number;
+    approved: number;
+    paid: number;
+    reversed: number;
+  };
+  monthlyPerformance?: AffiliateMonthlyPerformancePoint[];
   affiliates: AdminAffiliateRow[];
   withdrawals: AdminAffiliateWithdrawal[];
   referrals: AdminAffiliateReferral[];
@@ -143,6 +175,40 @@ export const affiliateAdminService = {
     body: { status: 'Pending' | 'Approved' | 'Paid' | 'Reversed' }
   ): Promise<{ message: string; commission: AdminAffiliateCommission }> {
     const res = await apiClient.patch(`/affiliates/admin/commissions/${commissionId}`, body);
+    return res.data;
+  },
+
+  async getManagers(): Promise<{
+    managers: AffiliateManagerUser[];
+    assignableStaff: AffiliateManagerUser[];
+  }> {
+    const res = await apiClient.get('/affiliates/admin/managers');
+    return res.data;
+  },
+
+  async assignManager(payload: {
+    userId?: string;
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    phoneNumber?: string;
+    password?: string;
+  }): Promise<{
+    message: string;
+    manager: AffiliateManagerUser;
+    temporaryPassword?: string;
+  }> {
+    const res = await apiClient.post('/affiliates/admin/managers', payload);
+    return res.data;
+  },
+
+  async revokeManager(userId: string): Promise<{ message: string }> {
+    const res = await apiClient.delete(`/affiliates/admin/managers/${userId}`);
+    return res.data;
+  },
+
+  async updateAllDefaultRates(commissionRate: number): Promise<{ message: string; commissionRate: number }> {
+    const res = await apiClient.patch('/affiliates/admin/settings/default-rate', { commissionRate });
     return res.data;
   },
 };
