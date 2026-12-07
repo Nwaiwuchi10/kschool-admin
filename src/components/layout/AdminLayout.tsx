@@ -25,6 +25,7 @@ import {
   LogOut,
   CreditCard,
   Wallet,
+  Share2,
 } from 'lucide-react';
 
 interface BreadcrumbItem {
@@ -78,6 +79,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     // { label: 'Quizzes', href: '/quizzes', icon: CheckSquare, permission: 'quizzes' },
     { label: 'Subscriptions', href: '/subscriptions', icon: CreditCard, permission: 'subscriptions' },
     { label: 'Finances', href: '/finances', icon: Wallet, permission: 'finances' },
+    { label: 'Affiliates', href: '/affiliates', icon: Share2, permission: 'affiliates' },
     { label: 'Reports', href: '/reports', icon: BarChart3, permission: 'reports' },
     { label: 'Announce', href: '/announce', icon: Megaphone, permission: 'announcements' },
     { label: 'Settings', href: '/settings', icon: Settings, permission: 'settings' },
