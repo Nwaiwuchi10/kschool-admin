@@ -10,6 +10,7 @@ import { classService } from '@/services/class.service';
 import { subjectService } from '@/services/subject.service';
 import { lessonService } from '@/services/lesson.service';
 import { SchoolClass, Subject } from '@/types/curriculum.types';
+import { normalizeClassName } from '@/utils/subjectGrouping';
 import { aiGeneratorService } from '@/services/ai-generator.service';
 import { useResponseModal } from '@/context/ModalContext';
 import { FormulaToolbar } from '@/components/FormulaToolbar';
@@ -39,6 +40,7 @@ function EditExerciseContent() {
   const [description, setDescription] = useState('');
   const [classLevel, setClassLevel] = useState('');
   const [subject, setSubject] = useState('');
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [topic, setTopic] = useState('');
   const [lesson, setLesson] = useState('');
   const [status, setStatus] = useState<'published' | 'draft'>('published');
@@ -50,6 +52,7 @@ function EditExerciseContent() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [availableTopics, setAvailableTopics] = useState<string[]>([]);
   const [availableLessons, setAvailableLessons] = useState<Array<{ id: string; title: string }>>([]);
+  const [isLoadingLessons, setIsLoadingLessons] = useState(false);
 
   // Questions state
   const [questions, setQuestions] = useState<ExerciseQuestion[]>([
@@ -118,71 +121,180 @@ function EditExerciseContent() {
 
   // Load subjects when classLevel changes
   useEffect(() => {
+    let cancelled = false;
     async function fetchSubjects() {
-      if (!classLevel) return;
+      if (!classLevel) {
+        setSubjects([]);
+        setSelectedSubjectId('');
+        setAvailableTopics([]);
+        setAvailableLessons([]);
+        return;
+      }
       try {
         const subjs = await subjectService.getSubjects(classLevel);
-        setSubjects(subjs || []);
-        if (subjs && subjs.length > 0) {
-          const currentSub = subjs.find((s) => s.name === subject) || subjs[0];
-          const topList = currentSub.topics?.map((t) => t.title) || [];
+        if (cancelled) return;
+
+        const sortedSubjs = [...(subjs || [])].sort((a, b) =>
+          (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })
+        );
+        setSubjects(sortedSubjs);
+
+        if (sortedSubjs.length > 0) {
+          const matchedSub =
+            sortedSubjs.find(
+              (s) => s.name.trim().toLowerCase() === subject.trim().toLowerCase()
+            ) || sortedSubjs[0];
+          setSelectedSubjectId(matchedSub._id);
+          if (matchedSub.name !== subject) {
+            setSubject(matchedSub.name);
+          }
+          const topList = matchedSub.topics?.map((t) => t.title) || [];
           setAvailableTopics(topList);
+        } else {
+          setSelectedSubjectId('');
+          setAvailableTopics([]);
+          setAvailableLessons([]);
         }
       } catch (err) {
-        console.warn('Failed to load subjects for class:', err);
+        if (!cancelled) {
+          console.warn('Failed to load subjects for class:', err);
+        }
       }
     }
     fetchSubjects();
-  }, [classLevel, subject]);
+    return () => {
+      cancelled = true;
+    };
+  }, [classLevel]);
 
-  // Load lessons dynamically whenever classLevel or subject changes
+  // Load ONLY the lessons belonging to the selected class and subject
   useEffect(() => {
+    let cancelled = false;
     async function fetchLessons() {
-      try {
-        const foundSubj = subjects.find((s) => s.name === subject);
-        let lessonsData: any[] = [];
-        if (classLevel) {
-          lessonsData = await lessonService.getAllLessons({
-            classLevel,
-            subjectId: foundSubj?._id,
-          });
-        }
-
-        if (!Array.isArray(lessonsData) || lessonsData.length === 0) {
-          lessonsData = await lessonService.getAllLessons();
-        }
-
-        const formattedMap = new Map<string, { id: string; title: string }>();
-
-        if (Array.isArray(lessonsData)) {
-          lessonsData.forEach((l: any) => {
-            const id = l._id || l.id;
-            const title = l.title || 'Untitled Lesson';
-            if (id) {
-              formattedMap.set(id, { id, title });
-            }
-          });
-        }
-
-        foundSubj?.topics?.forEach((t: any) => {
-          t.lessons?.forEach((l: any) => {
-            if (typeof l === 'string') {
-              formattedMap.set(l, { id: l, title: l });
-            } else if (l?.title) {
-              const id = l._id || l.title;
-              formattedMap.set(id, { id, title: l.title });
-            }
-          });
-        });
-
-        setAvailableLessons(Array.from(formattedMap.values()));
-      } catch (err) {
-        console.warn('Failed to load lessons for exercise:', err);
+      if (!classLevel || !selectedSubjectId) {
         setAvailableLessons([]);
+        setIsLoadingLessons(false);
+        return;
+      }
+
+      const foundSubj = subjects.find((s) => s._id === selectedSubjectId);
+      if (!foundSubj) {
+        setAvailableLessons([]);
+        setIsLoadingLessons(false);
+        return;
+      }
+
+      try {
+        setIsLoadingLessons(true);
+        const [directLessonsRes, subjectDetailsRes] = await Promise.allSettled([
+          lessonService.getAllLessons({ subjectId: foundSubj._id }),
+          subjectService.getSubjectById(foundSubj._id),
+        ]);
+        if (cancelled) return;
+
+        const normTargetClass = normalizeClassName(classLevel);
+        const subjectClassList =
+          Array.isArray(foundSubj.classes) && foundSubj.classes.length > 0
+            ? foundSubj.classes
+            : foundSubj.classLevel
+            ? [foundSubj.classLevel]
+            : [];
+        const isMultiClassSubject = subjectClassList.length > 1;
+
+        const mergedById = new Map<
+          string,
+          { id: string; title: string; order: number; createdAt: number }
+        >();
+
+        const addLessonCandidate = (l: any) => {
+          if (!l || typeof l === 'string') return;
+          const id = String(l._id || l.id || '').trim();
+          const lessonTitle = String(l.title || '').trim();
+          if (!id || !lessonTitle || /^[a-fA-F0-9]{24}$/.test(lessonTitle)) return;
+
+          if (isMultiClassSubject && Array.isArray(l.classes) && l.classes.length > 0) {
+            const matchesSelectedClass = l.classes.some(
+              (c: string) => normalizeClassName(c) === normTargetClass
+            );
+            if (!matchesSelectedClass) return;
+          }
+
+          const order =
+            typeof l.order === 'number' && !Number.isNaN(l.order)
+              ? l.order
+              : Number.MAX_SAFE_INTEGER;
+          const createdAt = l.createdAt ? new Date(l.createdAt).getTime() : 0;
+
+          if (!mergedById.has(id)) {
+            mergedById.set(id, { id, title: lessonTitle, order, createdAt });
+          }
+        };
+
+        if (directLessonsRes.status === 'fulfilled' && Array.isArray(directLessonsRes.value)) {
+          directLessonsRes.value.forEach(addLessonCandidate);
+        }
+
+        if (subjectDetailsRes.status === 'fulfilled' && subjectDetailsRes.value) {
+          const fullSubj: any = subjectDetailsRes.value;
+          if (Array.isArray(fullSubj.topics)) {
+            fullSubj.topics.forEach((t: any) => {
+              if (Array.isArray(t?.lessons)) {
+                t.lessons.forEach(addLessonCandidate);
+              }
+            });
+          }
+        }
+
+        const orderedLessons = Array.from(mergedById.values())
+          .sort((a, b) => {
+            if (a.order !== b.order) return a.order - b.order;
+            if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+            return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+          })
+          .map(({ id, title }) => ({ id, title }));
+
+        setAvailableLessons(orderedLessons);
+      } catch (err) {
+        if (!cancelled) {
+          console.warn('Failed to load lessons for exercise:', err);
+          setAvailableLessons([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingLessons(false);
+        }
       }
     }
     fetchLessons();
-  }, [classLevel, subject, subjects]);
+    return () => {
+      cancelled = true;
+    };
+  }, [classLevel, selectedSubjectId, subjects]);
+
+  const handleClassChange = (nextClass: string) => {
+    setClassLevel(nextClass);
+    setSubject('');
+    setSelectedSubjectId('');
+    setTopic('');
+    setLesson('');
+    setAvailableLessons([]);
+  };
+
+  const handleSubjectChange = (nextSubjectId: string) => {
+    setSelectedSubjectId(nextSubjectId);
+    setLesson('');
+    const foundSubj = subjects.find((s) => s._id === nextSubjectId);
+    if (foundSubj) {
+      setSubject(foundSubj.name);
+      const topList = foundSubj.topics?.map((t) => t.title) || [];
+      setAvailableTopics(topList);
+      setTopic(topList[0] || '');
+    } else {
+      setSubject('');
+      setAvailableTopics([]);
+      setTopic('');
+    }
+  };
 
   const currentQ = questions[activeQuestionIndex] || questions[0];
 
@@ -436,7 +548,7 @@ function EditExerciseContent() {
                 <label className="block text-xs font-bold text-gray-700 mb-1">Target Class</label>
                 <select
                   value={classLevel}
-                  onChange={(e) => setClassLevel(e.target.value)}
+                  onChange={(e) => handleClassChange(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm focus:outline-none focus:border-[#0D6D62] bg-white cursor-pointer"
                 >
                   {classes.map((cls) => (
@@ -451,12 +563,17 @@ function EditExerciseContent() {
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">Subject</label>
                 <select
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
+                  value={selectedSubjectId}
+                  onChange={(e) => handleSubjectChange(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm focus:outline-none focus:border-[#0D6D62] bg-white cursor-pointer"
                 >
+                  {subjects.length === 0 && (
+                    <option value="">
+                      {subject || `-- No subjects found for ${classLevel || 'selected class'} --`}
+                    </option>
+                  )}
                   {subjects.map((sub) => (
-                    <option key={sub._id} value={sub.name}>
+                    <option key={sub._id} value={sub._id}>
                       {sub.name}
                     </option>
                   ))}
@@ -496,13 +613,27 @@ function EditExerciseContent() {
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   Associated Lesson (Optional)
+                  {subject && !isLoadingLessons && (
+                    <span className="ml-1.5 text-[11px] font-semibold text-[#0D6D62]">
+                      ({availableLessons.length} {availableLessons.length === 1 ? 'lesson' : 'lessons'})
+                    </span>
+                  )}
                 </label>
                 <select
                   value={lesson}
                   onChange={(e) => setLesson(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm focus:outline-none focus:border-[#0D6D62] bg-white cursor-pointer"
+                  disabled={isLoadingLessons}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm focus:outline-none focus:border-[#0D6D62] bg-white cursor-pointer disabled:opacity-60"
                 >
-                  <option value="">-- None / Standalone Exercise --</option>
+                  <option value="">
+                    {isLoadingLessons
+                      ? `Loading lessons for ${subject || 'selected subject'}...`
+                      : availableLessons.length > 0
+                      ? `-- Select Lesson for ${subject} (or Standalone) --`
+                      : subject
+                      ? `-- No lessons found for ${subject} (${classLevel}) --`
+                      : '-- None / Standalone Exercise --'}
+                  </option>
                   {availableLessons.map((l) => (
                     <option key={l.id} value={l.title}>
                       {l.title}
