@@ -38,8 +38,9 @@ export default function ForgotPasswordPage() {
 
     setIsLoading(true);
     try {
-      const res = await authService.forgotPassword({ email });
-      storageService.setResetEmail(email);
+      const cleanEmail = email.trim().toLowerCase();
+      const res = await authService.forgotPassword({ email: cleanEmail });
+      storageService.setResetEmail(cleanEmail);
 
       showSuccess(
         'Code Sent Successfully',
