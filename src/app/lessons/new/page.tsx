@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import AdminLayout from '@/components/layout/AdminLayout';
@@ -12,6 +12,11 @@ import { classService } from '@/services/class.service';
 import { uploadService } from '@/services/upload.service';
 import { exerciseService, Exercise } from '@/services/exercise.service';
 import { Subject, SchoolClass } from '@/types/curriculum.types';
+import {
+  buildGroupedSubjectsForClasses,
+  doesSubjectMatchSelectedClasses,
+  getSubjectClasses,
+} from '@/utils/subjectGrouping';
 import { ttsService, TtsVoice } from '@/services/tts.service';
 import { aiGeneratorService } from '@/services/ai-generator.service';
 import { useResponseModal } from '@/context/ModalContext';
@@ -121,6 +126,20 @@ function NewLessonContent() {
     }
     loadData();
   }, [initialSubjectId]);
+
+  const { groups: groupedSubjectSections, filteredSubjects } = useMemo(
+    () => buildGroupedSubjectsForClasses(availableSubjects, selectedClasses, availableClasses),
+    [availableSubjects, selectedClasses, availableClasses]
+  );
+
+  // Clear selected subject if class filter changes and the subject no longer belongs to any selected class
+  useEffect(() => {
+    if (!selectedSubjectId || selectedClasses.length === 0 || availableSubjects.length === 0) return;
+    const currentSubj = availableSubjects.find((s) => s._id === selectedSubjectId);
+    if (currentSubj && !doesSubjectMatchSelectedClasses(currentSubj, selectedClasses)) {
+      setSelectedSubjectId('');
+    }
+  }, [selectedClasses, selectedSubjectId, availableSubjects]);
 
   const toggleClass = (className: string) => {
     setSelectedClasses((prev) =>
@@ -459,46 +478,8 @@ function NewLessonContent() {
               autoFocus
             />
 
-            {/* Curriculum Linking: Subject & Classes */}
+            {/* Curriculum Linking: Target Classes first -> Filtered & Uniformly Grouped Curriculum Subject */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 sm:p-5 rounded-2xl bg-gray-50 border border-gray-200/80">
-              {/* Linked Subject */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-gray-700 flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-[#0D6D62]" />
-                  <span>Curriculum Subject (Optional)</span>
-                </label>
-                <select
-                  value={selectedSubjectId}
-                  onChange={(e) => {
-                    const subId = e.target.value;
-                    setSelectedSubjectId(subId);
-                    const found = availableSubjects.find((s) => s._id === subId);
-                    if (found) {
-                      const subjectLinkedClasses =
-                        found.classes && found.classes.length > 0
-                          ? found.classes
-                          : found.classLevel
-                          ? [found.classLevel]
-                          : [];
-                      if (subjectLinkedClasses.length > 0) {
-                        setSelectedClasses(subjectLinkedClasses);
-                      }
-                    }
-                  }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm focus:outline-none focus:border-[#0D6D62] bg-white cursor-pointer"
-                >
-                  <option value="">Standalone Lesson (Not tied to a specific subject)</option>
-                  {availableSubjects.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name} {s.classLevel ? `(${s.classLevel})` : ''}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-gray-400">
-                  Select a subject to automatically catalog this lesson under its syllabus topics.
-                </p>
-              </div>
-
               {/* Linked Classes Multi-select */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -525,12 +506,7 @@ function NewLessonContent() {
                   </div>
                 </div>
 
-                <div className="border border-gray-200 rounded-xl p-2.5 bg-white max-h-36 overflow-y-auto space-y-1.5">
-                  {selectedSubjectId && availableSubjects.find((s) => s._id === selectedSubjectId)?.classLevel && (
-                    <div className="text-[10px] text-amber-700 bg-amber-50 px-2 py-1 rounded-md border border-amber-200 mb-1">
-                      Subject is designated for: <strong>{availableSubjects.find((s) => s._id === selectedSubjectId)?.classLevel}</strong>. Target classes are automatically aligned.
-                    </div>
-                  )}
+                <div className="border border-gray-200 rounded-xl p-2.5 bg-white max-h-40 overflow-y-auto space-y-1.5">
                   {availableClasses.length === 0 ? (
                     <span className="text-xs text-gray-400">No classes registered</span>
                   ) : (
@@ -560,6 +536,68 @@ function NewLessonContent() {
                     })
                   )}
                 </div>
+              </div>
+
+              {/* Linked Subject (Filtered & Grouped Uniformly by Selected Classes) */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-[#0D6D62]" />
+                  <span>Curriculum Subject (Optional)</span>
+                </label>
+                <select
+                  value={selectedSubjectId}
+                  onChange={(e) => {
+                    const subId = e.target.value;
+                    setSelectedSubjectId(subId);
+                    if (selectedClasses.length === 0) {
+                      const found = availableSubjects.find((s) => s._id === subId);
+                      if (found) {
+                        const subjectLinkedClasses = getSubjectClasses(found);
+                        if (subjectLinkedClasses.length > 0) {
+                          setSelectedClasses(subjectLinkedClasses);
+                        }
+                      }
+                    }
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm focus:outline-none focus:border-[#0D6D62] bg-white cursor-pointer"
+                >
+                  <option value="">
+                    {selectedClasses.length > 0 && filteredSubjects.length === 0
+                      ? `No subjects found for ${selectedClasses.join(', ')}`
+                      : 'Standalone Lesson (Not tied to a specific subject)'}
+                  </option>
+                  {groupedSubjectSections.map((group) => (
+                    <optgroup key={group.groupLabel} label={group.groupLabel}>
+                      {group.subjects.map((s) => {
+                        const clsList = getSubjectClasses(s);
+                        const suffix =
+                          clsList.length > 1
+                            ? ` (${clsList.join(', ')})`
+                            : clsList.length === 1 && selectedClasses.length !== 1
+                            ? ` (${clsList[0]})`
+                            : '';
+                        return (
+                          <option key={s._id} value={s._id}>
+                            {s.name}{suffix}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  ))}
+                </select>
+                {selectedClasses.length > 0 ? (
+                  <p className={`text-[11px] font-medium ${filteredSubjects.length === 0 ? 'text-amber-600' : 'text-[#0D6D62]'}`}>
+                    {filteredSubjects.length === 0
+                      ? `No subjects are linked to ${selectedClasses.join(', ')} yet.`
+                      : selectedClasses.length === 1
+                      ? `Showing ${filteredSubjects.length} subject${filteredSubjects.length === 1 ? '' : 's'} for ${selectedClasses[0]} (A–Z).`
+                      : `Showing ${filteredSubjects.length} subject${filteredSubjects.length === 1 ? '' : 's'} across ${selectedClasses.length} classes, grouped uniformly by class.`}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-gray-400">
+                    Select one or more Target Classes to filter subjects for those classes.
+                  </p>
+                )}
               </div>
             </div>
 
