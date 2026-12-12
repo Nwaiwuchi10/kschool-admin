@@ -63,6 +63,14 @@ export const lessonService = {
   },
 
   /**
+   * Reorder lessons (persists custom order across Admin and Mobile App)
+   */
+  async reorderLessons(lessonIds: string[]): Promise<{ success: boolean; count: number; lessonIds: string[] }> {
+    const response = await apiClient.patch('/subjects/lessons/reorder', { lessonIds });
+    return response.data;
+  },
+
+  /**
    * Delete a lesson
    */
   async deleteLesson(lessonId: string): Promise<void> {
